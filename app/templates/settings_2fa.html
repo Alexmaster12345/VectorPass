@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+
+{% block nav_actions %}
+  <a class="btn btn-outline-secondary btn-sm" href="/vault">← Vault</a>
+{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-md-7 col-lg-6">
+    <h2 class="mb-4">🔐 Two-Factor Authentication</h2>
+
+    {% if success %}
+      <div class="alert alert-success">{{ success }}</div>
+    {% endif %}
+    {% if error %}
+      <div class="alert alert-danger">{{ error }}</div>
+    {% endif %}
+
+    {# ── Current status ── #}
+    <div class="card shadow-sm mb-4">
+      <div class="card-body d-flex align-items-center justify-content-between">
+        <div>
+          <h5 class="mb-1">Authenticator App</h5>
+          <p class="text-muted mb-0 small">TOTP codes via Google Authenticator, Authy, etc.</p>
+        </div>
+        {% if totp_enabled %}
+          <span class="badge bg-success fs-6 px-3 py-2">Enabled</span>
+        {% else %}
+          <span class="badge bg-secondary fs-6 px-3 py-2">Disabled</span>
+        {% endif %}
+      </div>
+    </div>
+
+    {# ── Setup flow: show QR after clicking "Set Up" ── #}
+    {% if pending_secret and qr_uri %}
+    <div class="card shadow-sm mb-4 border-primary">
+      <div class="card-header bg-primary text-white fw-semibold d-flex justify-content-between align-items-center">
+        <span>Step 1 — Scan this QR code</span>
+        <form method="post" action="/settings/2fa/setup" class="m-0">
+          <button type="submit" class="btn btn-sm btn-outline-light">↺ New QR</button>
+        </form>
+      </div>
+      <div class="card-body">
+        <div class="alert alert-warning py-2 small mb-3">
+          ⚠️ <strong>If you have a previous VectorPass entry in your authenticator app, delete it first</strong>, then scan this new QR code.
+        </div>
+        <p class="text-muted small mb-2">
+          Open your authenticator app, <strong>delete any existing VectorPass entry</strong>, then scan the QR below or enter the key manually.
+        </p>
+        <div class="text-center mb-3">
+          <img src="{{ qr_uri }}" alt="TOTP QR Code" class="border rounded p-2" style="max-width:210px">
+        </div>
+        <p class="text-center text-muted small mb-1">Or enter this key manually in your app:</p>
+        <p class="text-center font-monospace fw-bold fs-5 mb-1 user-select-all" style="letter-spacing:.15em">{{ pending_secret }}</p>
+        <p class="text-center text-muted small mb-3">Account: <strong>VectorPass</strong></p>
+
+        <hr>
+        <p class="fw-semibold mb-1">Step 2 — Enter the 6-digit code shown in your app</p>
+        <p class="text-muted small mb-2">The code refreshes every 30 seconds. Enter a <strong>fresh code</strong> (not one that's about to expire).</p>
+        <form method="post" action="/settings/2fa/enable" autocomplete="off">
+          <input type="hidden" name="pending_secret" value="{{ pending_secret }}">
+          <div class="d-flex gap-2 mb-2">
+            <input
+              class="form-control font-monospace text-center fs-4"
+              name="code"
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]{6}"
+              maxlength="6"
+              placeholder="000000"
+              autofocus
+              required
+              style="letter-spacing:.3em"
+            >
+            <button class="btn btn-success px-4" type="submit">Verify &amp; Enable</button>
+          </div>
+        </form>
+        <div class="mt-3 p-2 bg-light rounded border small">
+          <strong>Cross-check:</strong> The server currently expects code
+          <span id="vpExpectedCode" class="font-monospace fw-bold text-primary">…</span>
+          <span class="text-muted">(refreshes in <span id="vpCodeTimer">—</span>s)</span>
+          <br><span class="text-muted">If your app shows the same code, it is working correctly.</span>
+        </div>
+      </div>
+    </div>
+
+<script>
+(function(){
+  const secret = {{ pending_secret | tojson }};
+  const el = document.getElementById('vpExpectedCode');
+  const timer = document.getElementById('vpCodeTimer');
+  if (!el || !secret) return;
+  function refresh() {
+    fetch('/settings/2fa/current-code?secret=' + encodeURIComponent(secret), {credentials:'same-origin'})
+      .then(r => r.json())
+      .then(d => {
+        if (d.current_code) {
+          el.textContent = d.current_code;
+          timer.textContent = d.seconds_remaining;
+        }
+      }).catch(() => {});
+  }
+  refresh();
+  setInterval(refresh, 5000);
+  setInterval(() => {
+    const t = parseInt(timer.textContent);
+    if (!isNaN(t) && t > 0) timer.textContent = t - 1;
+  }, 1000);
+})();
+</script>
+
+    {# ── Not yet set up, 2FA disabled ── #}
+    {% elif not totp_enabled %}
+    <div class="card shadow-sm mb-4">
+      <div class="card-body">
+        <p>Add an extra layer of security to your account. After enabling, you will be asked for a
+           6-digit code from your authenticator app every time you log in.</p>
+        <form method="post" action="/settings/2fa/setup">
+          <button class="btn btn-primary" type="submit">Set Up Two-Factor Authentication</button>
+        </form>
+      </div>
+    </div>
+
+    {# ── Already enabled ── #}
+    {% else %}
+    <div class="card shadow-sm mb-4 border-danger">
+      <div class="card-header text-danger fw-semibold">Disable Two-Factor Authentication</div>
+      <div class="card-body">
+        <p class="text-muted small mb-3">
+          Enter a valid code from your authenticator app to confirm disabling 2FA.
+        </p>
+        <form method="post" action="/settings/2fa/disable" autocomplete="off">
+          <div class="d-flex gap-2">
+            <input
+              class="form-control font-monospace text-center fs-5"
+              name="code"
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]{6}"
+              maxlength="6"
+              placeholder="000000"
+              required
+            >
+            <button class="btn btn-danger px-4" type="submit">Disable 2FA</button>
+          </div>
+        </form>
+      </div>
+    </div>
+    {% endif %}
+
+  </div>
+</div>
+{% endblock %}
